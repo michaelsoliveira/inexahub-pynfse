@@ -26,8 +26,8 @@ class GerarIdDpsPortalTest(unittest.TestCase):
 
     def test_portal_ui_id_encurtado_diferente_do_xsd(self):
         """Portal UI omite padding do nDPS no Id — webservice não aceita."""
-        id_xsd = gerar_id_dps("1600303", "1", "86245899249", "70002", "2")
-        id_ui = "DPS1600303100086245899249700022"
+        id_xsd = gerar_id_dps("1600303", "1", "52998224725", "70002", "2")
+        id_ui = "DPS1600303100052998224725700022"
         self.assertNotEqual(id_xsd, id_ui)
         self.assertEqual(len(id_ui), 31)
 
@@ -35,12 +35,12 @@ class GerarIdDpsPortalTest(unittest.TestCase):
         id_dps = gerar_id_dps(
             "5002704",
             "1",
-            "86245899249",
+            "52998224725",
             "1",
             "18",
             modo="nacional_padrao",
         )
-        self.assertTrue(id_dps.startswith("DPS500270410008624589924900001"))
+        self.assertTrue(id_dps.startswith("DPS500270410005299822472500001"))
         self.assertTrue(id_dps.endswith("000000000000018"))
 
 

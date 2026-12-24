@@ -12,10 +12,10 @@ TOMADOR_VALIDO = {
     "tomador_nome": "MARIA DOS SANTOS",
     "tomador_doc": "52998224725",
     "tomador_cod_municipio": "1600303",
-    "tomador_cep": "68908390",
-    "tomador_logradouro": "Avenida Acre",
-    "tomador_numero": "863",
-    "tomador_bairro": "Pacoval",
+    "tomador_cep": "68900000",
+    "tomador_logradouro": "Avenida Teste",
+    "tomador_numero": "100",
+    "tomador_bairro": "Centro",
 }
 
 
@@ -31,8 +31,8 @@ class ConstruirDpsMeEppTest(unittest.TestCase):
     def _config_ecpf_me_epp(self):
         return {
             "tipo_certificado_nfse": "e_cpf",
-            "cpf": "86245899249",
-            "inscricao_municipal": "187523",
+            "cpf": "52998224725",
+            "inscricao_municipal": "123456",
             "nome_prestador": "CLINICA DR. EDUARDO COSTA",
             "opcao_simples_nacional": 3,
             "regime_apuracao_simples": 1,
@@ -64,7 +64,7 @@ class ConstruirDpsMeEppTest(unittest.TestCase):
         self.assertEqual(len(inf.get("Id")), 45)
         self.assertEqual(
             inf.get("Id"),
-            "DPS160030310008624589924970002000000000000003",
+            "DPS160030310005299822472570002000000000000003",
         )
 
     def test_ecpf_homolog_regras_negocio(self):

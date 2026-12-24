@@ -127,7 +127,7 @@ class SerializarLoteSincronoTest(unittest.TestCase):
         lote = LoteDPS()
         lote.numero_lote = "10"
         lote.prestador_cnpj = "73148327000189"
-        lote.prestador_inscricao_municipal = "187523"
+        lote.prestador_inscricao_municipal = "123456"
         xml = serializar_lote_sincrono(lote, [])
         lote_el = xml.find(f".//{{{NS}}}LoteDps")
         self.assertEqual(lote_el.get("Id"), "Lote10")
@@ -152,14 +152,14 @@ class SerializarDpsNacionalTest(unittest.TestCase):
 
         prest = PrestadorDPS()
         prest.cnpj = "73148327000189"
-        prest.inscricao_municipal = "187523"
+        prest.inscricao_municipal = "123456"
         prest.opcao_simples_nacional = 3
         prest.regime_especial_tributacao = 0
         prest.nome = "CLINICA TESTE"
         dps.prestador = prest
 
         toma = TomadorDPS()
-        toma.cpf = "86245899249"
+        toma.cpf = "52998224725"
         toma.razao_social = "Tomador Teste"
         dps.tomador = toma
 
@@ -215,7 +215,7 @@ class SerializarDpsNacionalTest(unittest.TestCase):
     def test_tomador_endereco_usa_tag_end_minuscula(self):
         dps = self._dps_minima()
         toma = TomadorDPS()
-        toma.cpf = "86245899249"
+        toma.cpf = "52998224725"
         toma.razao_social = "Tomador Teste"
         toma.cod_municipio = "1600303"
         toma.cep = "68900000"
