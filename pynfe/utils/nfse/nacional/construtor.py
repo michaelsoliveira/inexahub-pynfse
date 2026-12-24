@@ -23,8 +23,12 @@
 #     iss_retido                bool
 #     aliquota_iss_percentual   Decimal (ex: 5.00 para 5%) — opcional
 #     trib_issqn                int 1–4 (1=tributável, 2=imunidade…)
+#     p_tot_trib_fed/est/mun    Decimal — tributos aproximados em %, não optante do Simples
+#                               (padrão: 0 / 0 / aliquota_iss_percentual)
 #     ambiente                  int 1=produção 2=homologação
 #     versao_aplicativo         str
+#     cod_nbs                   str 9 dígitos (opcional; omitido se o serviço não tem padrão)
+#     c_ind_op                  str 6 dígitos — indicador de operação IBS/CBS (opcional)
 #     serie                     str numérica ≤5 dígitos
 #     numero_dps                str ≤15 dígitos
 #     data_competencia          date
@@ -256,6 +260,8 @@ def construir_dps(config: Dict[str, Any], tomador: Optional[Dict[str, Any]] = No
     cod_nbs = config.get("cod_nbs")
     if cod_nbs:
         serv.codigo.cod_nbs = "".join(c for c in str(cod_nbs) if c.isdigit())[:9]
+    # cIntContrib: referência do sistema emissor, para reconhecer a própria NFS-e depois
+    serv.codigo.cod_interno_contribuinte = config.get("cod_interno_contribuinte") or ""
     serv.codigo.descricao_servico = (config.get("descricao_servico") or "")[:2000]
     dps.servico = serv
 
@@ -292,7 +298,10 @@ def construir_dps(config: Dict[str, Any], tomador: Optional[Dict[str, Any]] = No
     aliq = config.get("aliquota_iss_percentual")
     # E0604: regEspTrib≠0 → omitir pAliq
     # E341: ISS devido a outro município → informar alíquota (somente regEspTrib=0)
-    if reg_esp == 0 and (aliq is not None or cross_municipio):
+    # E0617: não optante com incidência no município emissor → omitir (vale a do cadastro)
+    nao_optante = int(getattr(dps.prestador, "opcao_simples_nacional", 1) or 1) == 1
+    aliquota_vedada = nao_optante and ibge_inc == c_loc_emi
+    if reg_esp == 0 and not aliquota_vedada and (aliq is not None or cross_municipio):
         try:
             trib_mun.aliquota = Decimal(str(aliq or "5.00"))
         except Exception:
@@ -310,6 +319,14 @@ def construir_dps(config: Dict[str, Any], tomador: Optional[Dict[str, Any]] = No
             inf_trib.p_tot_trib_sn = Decimal(str(aliq_sn))
         except Exception:
             inf_trib.p_tot_trib_sn = Decimal("0")
+    elif op_sn == 1:
+        # Não optante: percentuais aproximados (Lei 12.741/2012); indTotTrib é vedado (E0713)
+        inf_trib.p_tot_trib_fed = Decimal(str(config.get("p_tot_trib_fed") or 0))
+        inf_trib.p_tot_trib_est = Decimal(str(config.get("p_tot_trib_est") or 0))
+        p_mun = config.get("p_tot_trib_mun")
+        inf_trib.p_tot_trib_mun = Decimal(
+            str(p_mun if p_mun is not None else config.get("aliquota_iss_percentual") or 0)
+        )
     else:
         inf_trib.ind_tot_trib = 0
 
@@ -324,8 +341,34 @@ def construir_dps(config: Dict[str, Any], tomador: Optional[Dict[str, Any]] = No
 
     dps.incluir_ibscbs = bool(config.get("incluir_ibscbs", True))
     dps.ibscbs_modo = str(config.get("ibscbs_modo") or "minimo")
-    dps.ibscbs_c_ind_op = str(config.get("c_ind_op") or "010101")
+    from pynfe.processamento.serializacao_nfse_nacional import resolver_c_ind_op
 
+    dps.ibscbs_c_ind_op = resolver_c_ind_op(cod_trib_nac, config.get("c_ind_op"))
+
+    return dps
+
+
+def construir_dps_sefin(config: Dict[str, Any], tomador: Optional[Dict[str, Any]] = None):
+    """
+    DPS para a Sefin Nacional (ComunicacaoSefinNacional).
+
+    Mesmo contrato de construir_dps, com as diferenças do Emissor Nacional:
+      - inscricao_municipal e cod_tributacao_municipal só vão se estiverem no config;
+      - IBSCBS só com incluir_ibscbs=True;
+      - ME/EPP com ISS apurado pelo Simples (regApTribSN=1) e sem retenção não informa pAliq.
+    """
+    dps = construir_dps({**config, "id_dps_modo": "issnet_portal"}, tomador)
+    dps.layout = "sefin"
+    # dhEmi posterior ao relógio da Sefin é rejeitada (E0008): margem para relógio adiantado
+    dps.data_hora_emissao -= datetime.timedelta(minutes=1)
+    # Competência não pode passar da data de emissão (virada do dia com a margem acima)
+    dps.data_competencia = min(dps.data_competencia, dps.data_hora_emissao.date())
+    dps.incluir_ibscbs = bool(config.get("incluir_ibscbs", False))
+    if not config.get("cod_tributacao_municipal"):
+        dps.servico.codigo.cod_tributacao_municipal = ""
+    trib = dps.valores.tributacao.trib_municipal
+    if dps.prestador.regime_apuracao_simples == 1 and trib.tipo_retencao_issqn == 1:
+        trib.aliquota = None
     return dps
 
 

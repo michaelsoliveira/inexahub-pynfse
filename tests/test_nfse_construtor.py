@@ -12,10 +12,10 @@ TOMADOR_VALIDO = {
     "tomador_nome": "MARIA DOS SANTOS",
     "tomador_doc": "52998224725",
     "tomador_cod_municipio": "1600303",
-    "tomador_cep": "68908390",
-    "tomador_logradouro": "Avenida Acre",
-    "tomador_numero": "863",
-    "tomador_bairro": "Pacoval",
+    "tomador_cep": "68900000",
+    "tomador_logradouro": "Avenida Teste",
+    "tomador_numero": "100",
+    "tomador_bairro": "Centro",
 }
 
 
@@ -31,8 +31,8 @@ class ConstruirDpsMeEppTest(unittest.TestCase):
     def _config_ecpf_me_epp(self):
         return {
             "tipo_certificado_nfse": "e_cpf",
-            "cpf": "86245899249",
-            "inscricao_municipal": "187523",
+            "cpf": "52998224725",
+            "inscricao_municipal": "123456",
             "nome_prestador": "CLINICA DR. EDUARDO COSTA",
             "opcao_simples_nacional": 3,
             "regime_apuracao_simples": 1,
@@ -64,7 +64,7 @@ class ConstruirDpsMeEppTest(unittest.TestCase):
         self.assertEqual(len(inf.get("Id")), 45)
         self.assertEqual(
             inf.get("Id"),
-            "DPS500270410008624589924970002100000000000003",
+            "DPS160030310005299822472570002000000000000003",
         )
 
     def test_ecpf_homolog_regras_negocio(self):
@@ -74,8 +74,8 @@ class ConstruirDpsMeEppTest(unittest.TestCase):
         xml = serializar_dps(dps)
 
         self.assertEqual(xml.find(f".//{{{NS}}}opSimpNac").text, "2")
-        # Homolog ISSNet: cLocEmi=Campo Grande, incidência=Macapá → regEspTrib=5
-        self.assertEqual(xml.find(f".//{{{NS}}}regEspTrib").text, "5")
+        # Homolog ISSNet: emissor e incidência em Macapá → sem regime especial automático
+        self.assertEqual(xml.find(f".//{{{NS}}}regEspTrib").text, "0")
         self.assertIsNone(xml.find(f".//{{{NS}}}regApTribSN"))
         self.assertIsNone(xml.find(f".//{{{NS}}}pAliq"))
         self.assertIsNotNone(xml.find(f".//{{{NS}}}IBSCBS"))
@@ -83,9 +83,18 @@ class ConstruirDpsMeEppTest(unittest.TestCase):
         self.assertIsNone(xml.find(f".//{{{NS}}}imovel"))
         self.assertIsNone(xml.find(f".//{{{NS}}}gReeRepRes"))
         self.assertEqual(xml.find(f".//{{{NS}}}tpRetISSQN").text, "1")
-        self.assertEqual(xml.find(f".//{{{NS}}}cLocEmi").text, "5002704")
+        self.assertEqual(xml.find(f".//{{{NS}}}cLocEmi").text, "1600303")
         loc = xml.find(f".//{{{NS}}}cLocPrestacao")
         self.assertEqual(loc.text, "1600303")
+
+    def test_nao_optante_no_municipio_emissor(self):
+        cfg = {**self._config_ecpf_me_epp(), "opcao_simples_nacional": 1}
+        cfg.update(aliquota_iss_percentual=Decimal("5"), cod_tributacao_municipal="4")
+        xml = serializar_dps(construir_dps(cfg, TOMADOR_VALIDO))
+        self.assertIsNone(xml.find(f".//{{{NS}}}pAliq"))  # E0617
+        self.assertIsNone(xml.find(f".//{{{NS}}}indTotTrib"))  # E0713
+        self.assertEqual(xml.find(f".//{{{NS}}}pTotTribMun").text, "5.00")
+        self.assertEqual(xml.find(f".//{{{NS}}}cTribMun").text, "004")
 
     def test_tomador_cpf_invalido_rejeita(self):
         cfg = self._config_ecpf_me_epp()

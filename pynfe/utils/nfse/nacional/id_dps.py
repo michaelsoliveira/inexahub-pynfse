@@ -52,15 +52,12 @@ def format_n_dps_portal(numero) -> str:
 
 
 def format_n_dps_id_nacional(numero) -> str:
-    """Sufixo 15 dígitos — layout nacional genérico (homologação NotaControl)."""
-    digits = "".join(c for c in str(numero) if c.isdigit())
-    n = int(digits) if digits else 1
-    s = str(n)
-    if len(s) > 15:
-        s = s[-15:]
-    if s[0] == "0" or len(s) < 15:
-        s = ("1" + s.zfill(14))[-15:]
-    return s
+    """
+    nDPS no Id: 15 dígitos com zeros à esquerda (outro preenchimento → rejeição E0004).
+
+    Aceita também o formato legado "1" + 14 dígitos, já gravado por integrações.
+    """
+    return format_n_dps_portal(numero)[-15:].zfill(15)
 
 
 def gerar_id_dps(

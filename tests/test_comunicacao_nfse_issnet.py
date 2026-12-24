@@ -28,7 +28,7 @@ class EnvelopeAbrasf204Test(unittest.TestCase):
         comm._mensagem_cdata = True
         comm.url = url
 
-        lote = serializar_lote([], "1", "86245899249", "187523", versao_abrasf="2.04")
+        lote = serializar_lote([], "1", "52998224725", "123456", versao_abrasf="2.04")
         envelope = comm._construir_envelope("RecepcionarLoteRpsSincrono", lote)
 
         self.assertIn('xmlns="http://nfse.abrasf.org.br"', envelope)
@@ -49,7 +49,7 @@ class SerializarRpsAbrasf204Test(unittest.TestCase):
         from pynfe.processamento.serializacao_nfse_issnet import serializar_lote
 
         NS = "http://www.abrasf.org.br/nfse.xsd"
-        lote_el_raiz = serializar_lote([], "1", "86245899249", "187523", versao_abrasf="2.04")
+        lote_el_raiz = serializar_lote([], "1", "52998224725", "123456", versao_abrasf="2.04")
         lote_el = lote_el_raiz.find("{%s}LoteRps" % NS)
 
         # CpfCnpj e InscricaoMunicipal devem ser filhos de Prestador, não de LoteRps
@@ -64,7 +64,7 @@ class SerializarRpsAbrasf204Test(unittest.TestCase):
         self.assertIsNotNone(cpf_cnpj)
         im = prestador.find("{%s}InscricaoMunicipal" % NS)
         self.assertIsNotNone(im)
-        self.assertEqual(im.text, "187523")
+        self.assertEqual(im.text, "123456")
 
     def test_assinatura_lote_fora_de_lote_rps(self):
         from pynfe.processamento.serializacao_nfse_issnet import (
@@ -72,7 +72,7 @@ class SerializarRpsAbrasf204Test(unittest.TestCase):
             serializar_lote,
         )
 
-        lote = serializar_lote([], "1", "86245899249", "187523", versao_abrasf="2.04")
+        lote = serializar_lote([], "1", "52998224725", "123456", versao_abrasf="2.04")
         lote_el = lote.find(".//{http://www.abrasf.org.br/nfse.xsd}LoteRps")
         sig = etree.Element("{%s}Signature" % "http://www.w3.org/2000/09/xmldsig#")
         lote_el.append(sig)
@@ -92,7 +92,7 @@ class SerializarRpsAbrasf204Test(unittest.TestCase):
         inf = serializar_rps(
             {"numero": "1", "serie": "3", "data_emissao": "2026-06-06", "competencia": "2026-06-06",
              "item_lista_servico": "04.01", "discriminacao": "Teste", "cod_municipio": "1600303",
-             "valor_servicos": "10", "prest_cnpj_cpf": "86245899249", "prest_im": "187523"},
+             "valor_servicos": "10", "prest_cnpj_cpf": "52998224725", "prest_im": "123456"},
             versao_abrasf="2.04",
         )
         sig = etree.Element("{%s}Signature" % "http://www.w3.org/2000/09/xmldsig#")
@@ -126,8 +126,8 @@ class SerializarRpsAbrasf204Test(unittest.TestCase):
                     "iss_retido": 2,
                     "valor_servico": "23.00",
                     "aliquota": "0.05",
-                    "prest_cnpj_cpf": "86245899249",
-                    "prest_im": "187523",
+                    "prest_cnpj_cpf": "52998224725",
+                    "prest_im": "123456",
                     "toma_cnpj_cpf": "74794485204",
                     "toma_razao_social": "Paciente Teste",
                     "toma_endereco": "Rua A",
@@ -175,8 +175,8 @@ class SerializarRpsAbrasf204Test(unittest.TestCase):
                     "iss_retido": 2,
                     "valor_servico": "22.00",
                     "aliquota": "0.05",
-                    "prest_cnpj_cpf": "86245899249",
-                    "prest_im": "187523",
+                    "prest_cnpj_cpf": "52998224725",
+                    "prest_im": "123456",
                     "toma_cnpj_cpf": "74794485204",
                     "toma_razao_social": "Paciente Teste 1",
                     "toma_cod_municipio": "1600303",

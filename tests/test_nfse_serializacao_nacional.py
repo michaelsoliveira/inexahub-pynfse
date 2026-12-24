@@ -68,11 +68,11 @@ class NormalizarCodTribMunicipalTest(unittest.TestCase):
 
 class FormatNDpsTest(unittest.TestCase):
     def test_id_nao_comeca_com_zero(self):
-        self.assertEqual(_format_n_dps("18"), "100000000000018")
-        self.assertEqual(_format_n_dps("1"), "100000000000001")
+        self.assertEqual(_format_n_dps("18"), "000000000000018")
+        self.assertEqual(_format_n_dps("1"), "000000000000001")
 
     def test_id_mantem_quando_ja_valido(self):
-        self.assertEqual(_format_n_dps("100000000000018"), "100000000000018")
+        self.assertEqual(_format_n_dps("100000000000018"), "000000000000018")
 
     def test_elemento_sem_padding(self):
         self.assertEqual(_format_n_dps_elemento("18"), "18")
@@ -102,10 +102,10 @@ class ResolveCodMunicipioEmissaoTest(unittest.TestCase):
             "1600303",
         )
 
-    def test_portal_homolog_forca_campo_grande(self):
+    def test_portal_homolog_mantem_macapa(self):
         self.assertEqual(
             resolve_cod_municipio_emissao("1600303", True, portal=True),
-            "5002704",
+            "1600303",
         )
 
 
@@ -127,7 +127,7 @@ class SerializarLoteSincronoTest(unittest.TestCase):
         lote = LoteDPS()
         lote.numero_lote = "10"
         lote.prestador_cnpj = "73148327000189"
-        lote.prestador_inscricao_municipal = "187523"
+        lote.prestador_inscricao_municipal = "123456"
         xml = serializar_lote_sincrono(lote, [])
         lote_el = xml.find(f".//{{{NS}}}LoteDps")
         self.assertEqual(lote_el.get("Id"), "Lote10")
@@ -152,14 +152,14 @@ class SerializarDpsNacionalTest(unittest.TestCase):
 
         prest = PrestadorDPS()
         prest.cnpj = "73148327000189"
-        prest.inscricao_municipal = "187523"
+        prest.inscricao_municipal = "123456"
         prest.opcao_simples_nacional = 3
         prest.regime_especial_tributacao = 0
         prest.nome = "CLINICA TESTE"
         dps.prestador = prest
 
         toma = TomadorDPS()
-        toma.cpf = "86245899249"
+        toma.cpf = "52998224725"
         toma.razao_social = "Tomador Teste"
         dps.tomador = toma
 
@@ -215,7 +215,7 @@ class SerializarDpsNacionalTest(unittest.TestCase):
     def test_tomador_endereco_usa_tag_end_minuscula(self):
         dps = self._dps_minima()
         toma = TomadorDPS()
-        toma.cpf = "86245899249"
+        toma.cpf = "52998224725"
         toma.razao_social = "Tomador Teste"
         toma.cod_municipio = "1600303"
         toma.cep = "68900000"
@@ -244,7 +244,7 @@ class SerializarDpsNacionalTest(unittest.TestCase):
         ibscbs = xml.find(f".//{{{NS}}}IBSCBS")
         self.assertIsNotNone(ibscbs)
         c_ind = xml.find(f".//{{{NS}}}IBSCBS/{{{NS}}}cIndOp")
-        self.assertEqual(c_ind.text, "010101")
+        self.assertEqual(c_ind.text, "100301")
         cst = xml.find(f".//{{{NS}}}IBSCBS/{{{NS}}}valores/{{{NS}}}trib/{{{NS}}}gIBSCBS/{{{NS}}}CST")
         self.assertEqual(cst.text, "000")
 
