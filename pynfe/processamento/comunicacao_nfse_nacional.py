@@ -19,7 +19,7 @@ import lxml.etree as etree
 from pynfe.entidades.certificado import CertificadoA1
 from pynfe.utils.nfse.nacional import (
     NAMESPACE_NFSE_NACIONAL,
-    NFSE_NACIONAL_URLS,
+    url_nfse_nacional,
     VERSAO_NFSE_NACIONAL,
     AMBIENTE_HOMOLOGACAO,
     METODO_RECEPCIONAR_LOTE_DPS,
@@ -134,6 +134,8 @@ class ComunicacaoNFSeNacional:
         senha         – senha do certificado
         homologacao   – True para ambiente de homologação (default: True)
         provider      – chave do provedor em NFSE_NACIONAL_URLS (default: "ISSNET")
+        url           – sobrescreve a URL do webservice
+        ibge          – IBGE do município; obrigatório em produção se url não for informada
 
     Exemplo de uso:
         from pynfe.processamento.comunicacao_nfse_nacional import ComunicacaoNFSeNacional
@@ -160,6 +162,7 @@ class ComunicacaoNFSeNacional:
         homologacao: bool = True,
         provider: str = "ISSNET",
         url: str | None = None,
+        ibge: str | None = None,
     ):
         self.certificado = certificado
         self.senha = senha
@@ -167,9 +170,9 @@ class ComunicacaoNFSeNacional:
         self.provider = provider.upper()
         self._assinador = AssinaturaNFSeNacional(certificado, senha)
 
-        env_key = "HOMOLOGACAO" if homologacao else "PRODUCAO"
-        default_url = NFSE_NACIONAL_URLS[self.provider][env_key]
-        self._url = (url or default_url).replace("?WSDL", "")
+        self._url = (url or url_nfse_nacional(homologacao, ibge, self.provider)).replace(
+            "?WSDL", ""
+        )
 
     # ------------------------------------------------------------------ #
     # Métodos públicos – fluxos principais                                 #
@@ -288,6 +291,26 @@ class ComunicacaoNFSeNacional:
     ) -> requests.Response:
         xml = serializar_consultar_dados_cadastrais(prestador_cnpj, prestador_im)
         return self._post_soap(METODO_CONSULTAR_DADOS_CADASTRAIS, xml)
+
+    def obter_atividades_municipais(self, prestador_doc: str, prestador_im: str) -> list[dict]:
+        """
+        Atividades do cadastro municipal: [{"codigo", "descricao", "aliquota"}].
+
+        O cTribMun aceito na DPS é o deste cadastro (EM076 se for outro).
+        """
+        resp = self.consultar_dados_cadastrais(prestador_doc, prestador_im)
+        if resp.status_code != 200:
+            return []
+        root = etree.fromstring(resp.content)
+        return [
+            {
+                "codigo": el.findtext("{%s}cTribMun" % NS),
+                "descricao": el.findtext("{%s}xTribMun" % NS),
+                "aliquota": el.findtext("{%s}pAliq" % NS),
+            }
+            for el in root.iter("{%s}Atividade" % NS)
+            if el.findtext("{%s}cTribMun" % NS)
+        ]
 
     def consultar_dps_disponivel(
         self,
@@ -456,28 +479,14 @@ class ComunicacaoNFSeNacional:
         cert: tuple,
         timeout: int = 60,
     ) -> requests.Response:
-        """POST SOAP com mTLS; curl_cffi quando disponível (ISSNet/WAF)."""
-        try:
-            from curl_cffi import requests as curl_requests  # type: ignore[import-untyped]
+        """
+        POST SOAP com mTLS via requests/OpenSSL.
 
-            return curl_requests.post(
-                url,
-                data=data,
-                headers=headers,
-                cert=cert,
-                verify=False,
-                timeout=timeout,
-                impersonate="chrome120",
-            )
-        except ImportError:
-            return requests.post(
-                url,
-                data=data,
-                headers=headers,
-                cert=cert,
-                verify=False,
-                timeout=timeout,
-            )
+        O IIS do ISS.net pede o certificado por renegociação TLS, que o BoringSSL
+        (curl_cffi) não suporta. Sem reenvio automático: repetir um POST de emissão
+        após timeout poderia gerar NFS-e em duplicidade.
+        """
+        return requests.post(url, data=data, headers=headers, cert=cert, timeout=timeout)
 
     def _post_soap(
         self,
@@ -490,9 +499,6 @@ class ComunicacaoNFSeNacional:
         chave, cert = cert_a1.separar_arquivo(self.senha, caminho=True)
 
         envelope = self._construir_envelope_soap(metodo, dados_xml)
-
-        import urllib3
-        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
         logger.info(
             "pynfse_nacional SOAP [%s] → %s\n%s",

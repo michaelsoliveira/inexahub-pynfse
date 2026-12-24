@@ -166,7 +166,10 @@ class DPS(Entidade):
 
     # Id DPS: issnet_portal (Macapá/série municipal) ou nacional_padrao (homolog padded)
     id_dps_modo = "issnet_portal"
-    ibscbs_c_ind_op = "010101"
+    # Destino: "issnet" (município) ou "sefin" (Emissor Nacional). Na Sefin, cTribMun e
+    # IBSCBS só são gerados quando informados explicitamente.
+    layout = "issnet"
+    ibscbs_c_ind_op = "100301"
     ibscbs_modo = "minimo"
 
     def __str__(self):

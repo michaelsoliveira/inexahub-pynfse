@@ -13,7 +13,7 @@ class GerarIdDpsPortalTest(unittest.TestCase):
         id_dps = gerar_id_dps(
             "1600303",
             "1",
-            "86245899249",
+            "52998224725",
             "70002",
             "2",
             modo="issnet_portal",
@@ -21,7 +21,7 @@ class GerarIdDpsPortalTest(unittest.TestCase):
         self.assertEqual(len(id_dps), 45)
         self.assertEqual(
             id_dps,
-            "DPS160030310008624589924970002100000000000002",
+            "DPS160030310005299822472570002000000000000002",
         )
 
     def test_portal_ui_id_encurtado_diferente_do_xsd(self):
@@ -41,7 +41,7 @@ class GerarIdDpsPortalTest(unittest.TestCase):
             modo="nacional_padrao",
         )
         self.assertTrue(id_dps.startswith("DPS500270410008624589924900001"))
-        self.assertTrue(id_dps.endswith("100000000000018"))
+        self.assertTrue(id_dps.endswith("000000000000018"))
 
 
 class SequenciaDpsTest(unittest.TestCase):
@@ -52,6 +52,20 @@ class SequenciaDpsTest(unittest.TestCase):
         )
         self.assertEqual(serie, "70002")
         self.assertEqual(numero, "3")
+
+    def test_sem_sync_usa_numero_configurado(self):
+        self.assertEqual(
+            resolver_sequencia_emissao({"serie_rps": "3", "proximo_numero_rps": "7"}), ("3", "7")
+        )
+
+    def test_dps_disponivel_ja_e_o_proximo(self):
+        ns = "http://www.sped.fazenda.gov.br/nfse"
+        itens = "".join(
+            f"<DpsDisponivel><NumDPS>{n}</NumDPS><SerieDPS>3</SerieDPS></DpsDisponivel>"
+            for n in (4, 5)
+        )
+        data = extrair_sequencia_dps_resposta(f'<R xmlns="{ns}">{itens}</R>')
+        self.assertEqual(resolver_sequencia_emissao({}, data), ("3", "4"))
 
     def test_extrair_xml_portal(self):
         xml = """

@@ -11,6 +11,7 @@
 #   DigestMethod: http://www.w3.org/2000/09/xmldsig#sha256
 
 import re
+import unicodedata
 from typing import Union
 
 import signxml
@@ -43,6 +44,18 @@ def _garantir_xmlns_dps_raiz(xml_str: str) -> str:
     return re.sub(r"<Dps\s+versao=\"[^\"]+\"", _repl, xml_str, count=1)
 
 
+# Fora do intervalo aceito pelo leiaute nacional (até U+00FF), mas comuns em texto colado
+_EQUIVALENTES = str.maketrans(
+    {"–": "-", "—": "-", "‘": "'", "’": "'", "“": '"', "”": '"', "•": "-", "…": "...", "€": "EUR"}
+)
+
+
+def normalizar_texto_nacional(texto: str) -> str:
+    """Mantém os acentos do português e reduz a ASCII só o que passa de U+00FF."""
+    texto = unicodedata.normalize("NFC", texto).translate(_EQUIVALENTES)
+    return "".join(c if c <= "\u00ff" else remover_acentos(c) for c in texto)
+
+
 class AssinaturaNFSeNacional:
     """
     Assina documentos DPS e lotes conforme o padrão NFS-e Nacional v1.01.
@@ -60,7 +73,9 @@ class AssinaturaNFSeNacional:
         lote_assinado = assinador.assinar_lote(lote_xml)
     """
 
-    def __init__(self, certificado: str, senha: str):
+    def __init__(self, certificado: str, senha: str, manter_acentos: bool = False):
+        # manter_acentos: aceito pela Sefin Nacional; no ISSNet segue o texto sem acentos
+        self._tratar_texto = normalizar_texto_nacional if manter_acentos else remover_acentos
         self._key, self._cert = CertificadoA1(certificado).separar_arquivo(senha)
 
     def _assinar_elemento(
@@ -80,8 +95,7 @@ class AssinaturaNFSeNacional:
             )
         id_valor = referencia.attrib["Id"]
 
-        # Remove acentos (requisito da assinatura)
-        xml_str = remover_acentos(etree.tostring(xml, encoding="unicode", pretty_print=False))
+        xml_str = self._tratar_texto(etree.tostring(xml, encoding="unicode", pretty_print=False))
         xml = etree.fromstring(xml_str)
 
         signer = CustomXMLSigner(

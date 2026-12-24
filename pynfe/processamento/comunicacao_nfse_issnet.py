@@ -42,7 +42,7 @@ from pynfe.utils.nfse.issnet import (
     METODO_CONSULTAR_LOTE_RPS,
     METODO_CONSULTAR_SITUACAO_LOTE,
 )
-from pynfe.utils.nfse.issnet.abrasf204 import url_webservice
+from pynfe.utils.nfse.issnet.abrasf204 import ISSNET_ABRASF204, url_webservice
 
 NS = NAMESPACE_ABRASF
 NAMESPACE_SOAP = "http://schemas.xmlsoap.org/soap/envelope/"
@@ -119,6 +119,20 @@ class ComunicacaoISSNetMunicipal:
     def layout(self) -> str:
         return self._layout
 
+    def _validar_ambiente(self) -> None:
+        """
+        Impede emitir/cancelar documento real em modo homologação.
+
+        O ISSNet ABRASF 2.04 de Macapá só tem endpoint de produção.
+        """
+        producao = {cfg["ws_producao"].lower() for cfg in ISSNET_ABRASF204.values()}
+        if self.homologacao and self.url.lower() in producao:
+            raise ValueError(
+                "Homologação indisponível no ISSNet ABRASF 2.04: esta URL é de produção e "
+                "geraria NFS-e com valor fiscal. Use ComunicacaoNFSeNacional (DPS) para "
+                "homologar ou informe ws_url de um ambiente de testes."
+            )
+
     def enviar_lote_sincrono(
         self,
         lista_rps: list,
@@ -136,6 +150,7 @@ class ComunicacaoISSNetMunicipal:
             emitente_cnpj_cpf – CNPJ/CPF do emitente (se None, usa do primeiro RPS)
             emitente_im      – inscrição municipal (se None, usa do primeiro RPS)
         """
+        self._validar_ambiente()
         if not lista_rps:
             raise ValueError("lista_rps não pode ser vazia")
 
@@ -170,6 +185,7 @@ class ComunicacaoISSNetMunicipal:
         emitente_im: str | None = None,
     ) -> requests.Response:
         """Envia lote de forma assíncrona. Retorna protocolo para consulta posterior."""
+        self._validar_ambiente()
         if not lista_rps:
             raise ValueError("lista_rps não pode ser vazia")
 
@@ -197,6 +213,7 @@ class ComunicacaoISSNetMunicipal:
 
     def gerar_nfse(self, rps: dict) -> requests.Response:
         """Gera NFS-e diretamente a partir de um único RPS (GerarNfse)."""
+        self._validar_ambiente()
         rps_xml = self._assinar_rps(serializar_rps(rps, versao_abrasf=self._versao_abrasf))
 
         raiz = etree.Element("{%s}GerarNfseEnvio" % NS, nsmap={None: NS})
@@ -225,6 +242,7 @@ class ComunicacaoISSNetMunicipal:
             codigo_cancelamento – "1"=Erro na emissão, "2"=Serviço não prestado,
                                   "3"=Erro de assinatura, "4"=Outros (default: "1")
         """
+        self._validar_ambiente()
         raiz = etree.Element("{%s}CancelarNfseEnvio" % NS, nsmap={None: NS})
 
         pedido = etree.SubElement(raiz, "{%s}Pedido" % NS)
@@ -486,9 +504,6 @@ class ComunicacaoISSNetMunicipal:
 
         envelope = self._construir_envelope(metodo, dados_xml)
 
-        import urllib3
-        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-
         import logging as _log
         _logger = _log.getLogger(__name__)
         _logger.info("pynfse_issnet SOAP request [%s]:\n%s", metodo, envelope[:3000])
@@ -528,34 +543,13 @@ class ComunicacaoISSNetMunicipal:
 
     @staticmethod
     def _http_post(url: str, data: bytes, headers: dict, cert: tuple, timeout: int = 60):
-        """POST SOAP com mTLS (certificado A1)."""
-        _log = __import__("logging").getLogger(__name__)
+        """
+        POST SOAP com mTLS via requests/OpenSSL, sem reenvio automático.
 
-        try:
-            from curl_cffi import requests as curl_requests  # type: ignore[import-untyped]
-
-            return curl_requests.post(
-                url,
-                data=data,
-                headers=headers,
-                cert=cert,
-                verify=False,
-                timeout=timeout,
-                impersonate="chrome120",
-            )
-        except ImportError:
-            pass
-        except Exception:
-            _log.debug("curl_cffi falhou; usando requests", exc_info=True)
-
-        return requests.post(
-            url,
-            data=data,
-            headers=headers,
-            cert=cert,
-            verify=False,
-            timeout=timeout,
-        )
+        curl_cffi (BoringSSL) não suporta a renegociação TLS do ISSNet, e repetir o
+        POST após uma falha poderia emitir a NFS-e em duplicidade.
+        """
+        return requests.post(url, data=data, headers=headers, cert=cert, timeout=timeout)
 
     @staticmethod
     def extrair_resposta(resposta: requests.Response) -> dict:

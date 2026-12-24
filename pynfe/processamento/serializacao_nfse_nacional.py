@@ -13,6 +13,8 @@ from pynfe.entidades.dps import DPS, LoteDPS
 from pynfe.utils.nfse.nacional import (
     ISSNET_HOMOLOGACAO_CLOC_EMI,
     NAMESPACE_NFSE_NACIONAL,
+    PADRAO_CHAVE_NFSE,
+    VERSAO_DPS_SEFIN,
     VERSAO_NFSE_NACIONAL,
 )
 from pynfe.utils.nfse.nacional.id_dps import (
@@ -27,8 +29,9 @@ from pynfe.utils.nfse.nacional.id_dps import (
 
 NS = NAMESPACE_NFSE_NACIONAL
 
-# NBS padrão por serviço de saúde (lista 04.01)
+# NBS padrão por código de tributação nacional
 _NBS_POR_TRIB_NAC = {
+    "010201": "115022000",  # Programação — software sob encomenda (1.1502.20.00)
     "040101": "123012200",
     "040201": "123012200",
     "040301": "123012200",
@@ -69,8 +72,10 @@ def _normalizar_cod_trib_municipal(
 ) -> Optional[str]:
     """TCCodTribMun — exatamente 3 dígitos numéricos."""
     digits = "".join(c for c in str(cod_municipal or "") if c.isdigit())
-    if len(digits) == 3:
-        return digits
+    if 1 <= len(digits) <= 3:
+        # Código do cadastro municipal do contribuinte (ConsultarDadosCadastrais);
+        # não segue necessariamente a numeração da LC 116 (ex.: "4" → "004").
+        return digits.zfill(3)
     if len(digits) == 6:
         return _c_trib_mun_from_nacional(digits)
     if len(digits) > 3:
@@ -94,11 +99,23 @@ def _format_c_trib_mun_issnet(cod_nacional: str, cod_municipal: str, cod_ibge: s
     return f"{ibge}{mun}"
 
 
-def _resolver_cod_nbs(cod_trib_nac: str, cod_nbs: str | None = None) -> str:
+def _resolver_cod_nbs(cod_trib_nac: str, cod_nbs: str | None = None) -> str | None:
     if cod_nbs:
         return "".join(c for c in str(cod_nbs) if c.isdigit())[:9]
     nac = "".join(c for c in str(cod_trib_nac or "") if c.isdigit()).zfill(6)[-6:]
-    return _NBS_POR_TRIB_NAC.get(nac, "123012200")
+    return _NBS_POR_TRIB_NAC.get(nac)
+
+
+# Indicador de operação IBS/CBS (cIndOp) por código de tributação nacional
+_IND_OP_POR_TRIB_NAC: dict[str, str] = {}
+_IND_OP_PADRAO = "100301"  # demais serviços onerosos; "010101" → E0901 (inexistente)
+
+
+def resolver_c_ind_op(cod_trib_nac: str | None, c_ind_op: str | None = None) -> str:
+    if c_ind_op:
+        return str(c_ind_op)
+    nac = "".join(c for c in str(cod_trib_nac or "") if c.isdigit()).zfill(6)[-6:]
+    return _IND_OP_POR_TRIB_NAC.get(nac, _IND_OP_PADRAO)
 
 
 def _format_n_dps(numero) -> str:
@@ -133,13 +150,12 @@ def resolve_cod_municipio_emissao(cod_ibge: str, homologacao: bool, portal: bool
     """
     Código IBGE do município emissor (cLocEmi / Id da DPS).
 
-    portal=True (Macapá/ISSNet): produção usa IBGE real; homolog usa Campo Grande.
+    portal=True (Macapá/ISSNet): IBGE real nos dois ambientes — com Campo Grande a
+    homologação rejeita o contribuinte de Macapá (EM074/EM076).
     portal=False: homolog usa Campo Grande; produção usa IBGE informado.
     """
     cod = "".join(c for c in str(cod_ibge or "") if c.isdigit()).zfill(7)[:7]
-    if homologacao:
-        if portal:
-            return "5002704"
+    if homologacao and not (portal and cod.strip("0")):
         return ISSNET_HOMOLOGACAO_CLOC_EMI
     return cod or ISSNET_HOMOLOGACAO_CLOC_EMI
 
@@ -224,13 +240,21 @@ def _serializar_servico(pai, serv, dps: DPS) -> None:
         c_serv = _tag(serv_el, "cServ")
         trib_nac = "".join(c for c in (cod.cod_tributacao_nacional or "") if c.isdigit()).zfill(6)[-6:]
         _tag(c_serv, "cTribNac", trib_nac)
-        trib_mun = _normalizar_cod_trib_municipal(trib_nac, cod.cod_tributacao_municipal)
+        trib_mun = None
+        if dps.layout != "sefin" or cod.cod_tributacao_municipal:
+            trib_mun = _normalizar_cod_trib_municipal(trib_nac, cod.cod_tributacao_municipal)
         if trib_mun:
             _tag(c_serv, "cTribMun", trib_mun)
-        if cod.descricao_servico:
+        # Leiaute 1.02 (Sefin): xDescServ é o último elemento de cServ
+        if cod.descricao_servico and dps.layout != "sefin":
             _tag(c_serv, "xDescServ", cod.descricao_servico[:2000])
         nbs = _resolver_cod_nbs(trib_nac, cod.cod_nbs)
-        _tag(c_serv, "cNBS", nbs)
+        if nbs:
+            _tag(c_serv, "cNBS", nbs)
+        if cod.cod_interno_contribuinte:
+            _tag(c_serv, "cIntContrib", str(cod.cod_interno_contribuinte)[:20])
+        if cod.descricao_servico and dps.layout == "sefin":
+            _tag(c_serv, "xDescServ", cod.descricao_servico[:2000])
 
 
 def _serializar_tributacao(val_el, tributacao) -> None:
@@ -243,7 +267,13 @@ def _serializar_tributacao(val_el, tributacao) -> None:
         if trib_mun.aliquota is not None:
             _tag(tm, "pAliq", _formatar_decimal(trib_mun.aliquota))
     tot = _tag(trib_el, "totTrib")
-    if tributacao.p_tot_trib_sn is not None:
+    percentuais = (tributacao.p_tot_trib_fed, tributacao.p_tot_trib_est, tributacao.p_tot_trib_mun)
+    if any(p is not None for p in percentuais):
+        # Obrigatório para não optante do Simples: indTotTrib/pTotTribSN → E0713
+        p_tot = _tag(tot, "pTotTrib")
+        for tag, valor in zip(("pTotTribFed", "pTotTribEst", "pTotTribMun"), percentuais):
+            _tag(p_tot, tag, _formatar_decimal(valor or 0))
+    elif tributacao.p_tot_trib_sn is not None:
         _tag(tot, "pTotTribSN", _formatar_decimal(tributacao.p_tot_trib_sn))
     elif tributacao.ind_tot_trib is not None:
         _tag(tot, "indTotTrib", tributacao.ind_tot_trib)
@@ -263,14 +293,17 @@ def _serializar_valores(pai, valores) -> etree._Element:
 def _serializar_ibscbs(pai, dps: DPS) -> None:
     """Grupo IBSCBS — obrigatório no schema ISS.net v1.01."""
     ibscbs_el = _tag(pai, "IBSCBS")
-    _tag(ibscbs_el, "finNFSe", 0)
+    sefin = dps.layout == "sefin"  # no 1.02, finNFSe/indDest/dest ficam em infDPS
+    if not sefin:
+        _tag(ibscbs_el, "finNFSe", 0)
     _tag(ibscbs_el, "indFinal", 1)
-    _tag(ibscbs_el, "cIndOp", getattr(dps, "ibscbs_c_ind_op", None) or "010101")
-    _tag(ibscbs_el, "indDest", 0)
+    _tag(ibscbs_el, "cIndOp", getattr(dps, "ibscbs_c_ind_op", None) or _IND_OP_PADRAO)
+    if not sefin:
+        _tag(ibscbs_el, "indDest", 0)
 
     toma = dps.tomador
     modo = getattr(dps, "ibscbs_modo", "minimo") or "minimo"
-    if dps.incluir_ibscbs and modo == "completo" and toma and int(dps.ambiente or 2) == 1:
+    if not sefin and dps.incluir_ibscbs and modo == "completo" and toma and int(dps.ambiente or 2) == 1:
         dest_el = _tag(ibscbs_el, "dest")
         doc_digits = "".join(
             c for c in str(getattr(toma, "cnpj", "") or getattr(toma, "cpf", "") or "") if c.isdigit()
@@ -284,7 +317,7 @@ def _serializar_ibscbs(pai, dps: DPS) -> None:
 
     valores_el = _tag(ibscbs_el, "valores")
     trib_el = _tag(valores_el, "trib")
-    gib = _tag(trib_el, "gIBSCBS")
+    gib = trib_el if sefin else _tag(trib_el, "gIBSCBS")  # 1.02 eliminou o nível gIBSCBS
     _tag(gib, "CST", "000")
     _tag(gib, "cClassTrib", "000001")
 
@@ -310,7 +343,7 @@ def serializar_dps(dps: DPS) -> etree._Element:
     raiz = etree.Element(
         "{%s}DPS" % NS,
         nsmap={None: NS},
-        versao=VERSAO_NFSE_NACIONAL,
+        versao=VERSAO_DPS_SEFIN if dps.layout == "sefin" else VERSAO_NFSE_NACIONAL,
     )
     prest = dps.prestador
     id_dps = resolver_id_dps(dps)
@@ -323,17 +356,22 @@ def serializar_dps(dps: DPS) -> etree._Element:
     _tag(inf, "nDPS", _format_n_dps_elemento(dps.numero_dps))
     _tag(inf, "dCompet", _data_competencia_str(dps))
     _tag(inf, "tpEmit", dps.tipo_emitente or 1)
+    if dps.layout == "sefin":
+        _tag(inf, "finNFSe", 0)
     _tag(inf, "cLocEmi", dps.cod_municipio_emissao)
 
     if prest:
         _serializar_prestador(inf, prest)
     if dps.tomador:
         _serializar_tomador(inf, dps.tomador)
+    if dps.layout == "sefin":
+        _tag(inf, "indDest", 0)
     if dps.servico:
         _serializar_servico(inf, dps.servico, dps)
     if dps.valores:
         _serializar_valores(inf, dps.valores)
-    _serializar_ibscbs(inf, dps)
+    if dps.layout != "sefin" or dps.incluir_ibscbs:
+        _serializar_ibscbs(inf, dps)
     return raiz
 
 
@@ -372,7 +410,7 @@ def serializar_lote_sincrono(lote: LoteDPS, dps_assinadas: list) -> etree._Eleme
 
 
 def serializar_lote_assincrono(lote: LoteDPS, dps_assinadas: list) -> etree._Element:
-    return _montar_lote_xml(lote, dps_assinadas, "RecepcionarLoteDpsEnvio")
+    return _montar_lote_xml(lote, dps_assinadas, "EnviarLoteDpsEnvio")
 
 
 def _prestador_consulta(pai, doc: str, im: str, usar_cpf: bool = False) -> None:
@@ -386,13 +424,46 @@ def _prestador_consulta(pai, doc: str, im: str, usar_cpf: bool = False) -> None:
         _tag(prest, "IM", im)
 
 
-def serializar_cancelar_nfse(chave_nfse: str, codigo_motivo: int, motivo: str) -> etree._Element:
-    ped = etree.Element("{%s}pedRegEvento" % NS, nsmap={None: NS}, versao=VERSAO_NFSE_NACIONAL)
-    inf = etree.SubElement(ped, "{%s}infPedReg" % NS, Id=f"PRE{chave_nfse}"[:45])
-    _tag(inf, "tpAmb", 2)
+def _periodo_emissao(pai, data_inicial: str | None, data_final: str | None) -> None:
+    """PeriodoEmissao — alternativa (choice) a NumeroNfse nas consultas."""
+    if not (data_inicial and data_final):
+        raise ValueError("Informe numero_nfse ou data_inicial e data_final.")
+    periodo = _tag(pai, "PeriodoEmissao")
+    _tag(periodo, "DataInicial", data_inicial)
+    _tag(periodo, "DataFinal", data_final)
+
+
+def serializar_cancelar_nfse(
+    chave_nfse: str,
+    codigo_motivo: int,
+    motivo: str,
+    versao_aplicativo: str = "pynfse-1.0.0",
+    ambiente: int = 2,
+    versao: str = VERSAO_NFSE_NACIONAL,
+) -> etree._Element:
+    """
+    Pedido de cancelamento (evento e101101).
+
+    chave_nfse: 50 posições — cMun(7) + ambGer(1) + tpInsc(1) + inscrição(14) + ...
+    O autor do evento (prestador) é obtido da própria chave.
+    """
+    chave = str(chave_nfse or "").strip().upper()
+    chave = chave[3:] if chave.startswith("NFS") else chave
+    if not PADRAO_CHAVE_NFSE.fullmatch(chave):
+        raise ValueError(
+            "Cancelamento exige a chave de acesso da NFS-e (50 posições), não o Id da DPS."
+        )
+    ped = etree.Element("{%s}pedRegEvento" % NS, nsmap={None: NS}, versao=versao)
+    inf = etree.SubElement(ped, "{%s}infPedReg" % NS, Id=f"PRE{chave}101101")
+    _tag(inf, "tpAmb", ambiente)
+    _tag(inf, "verAplic", versao_aplicativo[:20])
     _tag(inf, "dhEvento", datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S") + "-03:00")
-    _tag(inf, "chNFSe", chave_nfse)
-    _tag(inf, "nPedRegEvento", 1)
+    inscricao = chave[9:23]
+    if chave[8] == "1":
+        _tag(inf, "CPFAutor", inscricao[-11:])
+    else:
+        _tag(inf, "CNPJAutor", inscricao)
+    _tag(inf, "chNFSe", chave)
     det = _tag(inf, "e101101")
     _tag(det, "xDesc", "Cancelamento de NFS-e")
     _tag(det, "cMotivo", codigo_motivo)
@@ -420,9 +491,11 @@ def serializar_consultar_nfse_por_dps(
     usar_cpf: bool = False,
 ) -> etree._Element:
     raiz = etree.Element("{%s}ConsultarNfseDpsEnvio" % NS, nsmap={None: NS})
+    ident = _tag(raiz, "IdentificacaoDps")
+    # Ordem do XSD do webservice (o manual lista SerieDPS primeiro)
+    _tag(ident, "NumDPS", _format_n_dps_elemento(numero_dps))
+    _tag(ident, "SerieDPS", _format_serie_elemento(serie))
     _prestador_consulta(raiz, prestador_doc, prestador_im, usar_cpf=usar_cpf)
-    _tag(raiz, "Serie", _format_serie_elemento(serie))
-    _tag(raiz, "NumeroDps", _format_n_dps_elemento(numero_dps))
     return raiz
 
 
@@ -439,10 +512,8 @@ def serializar_consultar_nfse_servico_prestado(
     _prestador_consulta(raiz, prestador_doc, prestador_im, usar_cpf=usar_cpf)
     if numero_nfse:
         _tag(raiz, "NumeroNfse", numero_nfse)
-    if data_inicial:
-        _tag(raiz, "DataInicial", data_inicial)
-    if data_final:
-        _tag(raiz, "DataFinal", data_final)
+    else:
+        _periodo_emissao(raiz, data_inicial, data_final)
     _tag(raiz, "Pagina", pagina)
     return raiz
 
@@ -478,9 +549,7 @@ def serializar_consultar_url_nfse(
     _prestador_consulta(raiz, prestador_doc, prestador_im, usar_cpf=usar_cpf)
     if numero_nfse:
         _tag(raiz, "NumeroNfse", numero_nfse)
-    if data_inicial:
-        _tag(raiz, "DataInicial", data_inicial)
-    if data_final:
-        _tag(raiz, "DataFinal", data_final)
+    else:
+        _periodo_emissao(raiz, data_inicial, data_final)
     _tag(raiz, "Pagina", pagina)
     return raiz

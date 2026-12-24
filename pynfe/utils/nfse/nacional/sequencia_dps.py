@@ -41,6 +41,14 @@ def extrair_sequencia_dps_resposta(xml_text: str) -> Dict[str, Any]:
                 return "".join(c for c in el.text if c.isdigit() or c.isalnum())
         return None
 
+    # ConsultarDpsDisponivel lista números ainda NÃO usados: o primeiro já é o próximo.
+    disponivel = root.find(f".//{{{NS}}}DpsDisponivel")
+    if disponivel is not None:
+        num = "".join(c for c in disponivel.findtext(f"{{{NS}}}NumDPS") or "" if c.isdigit())
+        ser = "".join(c for c in disponivel.findtext(f"{{{NS}}}SerieDPS") or "" if c.isdigit())
+        if num and ser:
+            return {"serie": ser, "proximo_numero_dps": str(int(num))}
+
     serie = _first_text("SerieDPS", "serie", "Serie")
     numero = _first_text("NumDPS", "nDPS", "NumeroDPS")
 
@@ -76,7 +84,7 @@ def resolver_sequencia_emissao(
     Prioridade: sync API → config serie_rps / proximo_numero_rps.
     """
     serie = ""
-    numero = "1"
+    numero = ""
 
     if sync:
         serie = (sync.get("serie") or "").strip()
